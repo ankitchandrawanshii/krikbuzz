@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  bucketForRuns,
+  scorePrediction,
+  formatOvers,
+  computeRunRate,
+  computeMatchState,
+  isOverLocked
+} from '../server/cricket.js';
+import { hashPassword, verifyPassword, signToken, verifyToken } from '../server/auth.js';
+import { createRateLimiter } from '../server/rateLimiter.js';
+import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary } from '../server/ai.js';
+
+test('overs formatting counts legal balls only', () => {
+  assert.equal(formatOvers(0), '0.0');
+  assert.equal(formatOvers(1), '0.1');
+  assert.equal(formatOvers(5), '0.5');
+  assert.equal(formatOvers(6), '1.0');
+  assert.equal(formatOvers(14), '2.2');
+  assert.equal(formatOvers(30), '5.0');
+});
+
+test('run rate calculation handles zero balls safely', () => {
+  assert.equal(computeRunRate(0, 0), 0);
+  assert.equal(computeRunRate(12, 6), 12);
+  assert.equal(computeRunRate(15, 10), 9);
+  assert.equal(computeRunRate(23, 14), 9.86);
+});
+
+test('prediction bucket & adjacent scoring (10 exact / 3 adjacent / 0 miss)', () => {
+  assert.equal(bucketForRuns(0), '0-5');
+  assert.equal(bucketForRuns(5), '0-5');
+  assert.equal(bucketForRuns(6), '6-10');
+  assert.equal(bucketForRuns(10), '6-10');
+  assert.equal(bucketForRuns(11), '11+');
+  assert.equal(bucketForRuns(24), '11+');
+
+  assert.deepEqual(scorePrediction('0-5', 3), { actualBucket: '0-5', points: 10, outcome: 'exact' });
+  assert.deepEqual(scorePrediction('6-10', 8), { actualBucket: '6-10', points: 10, outcome: 'exact' });
+  assert.deepEqual(scorePrediction('11+', 15), { actualBucket: '11+', points: 10, outcome: 'exact' });
+  assert.deepEqual(scorePrediction('0-5', 7), { actualBucket: '6-10', points: 3, outcome: 'near' });
+  assert.deepEqual(scorePrediction('11+', 6), { actualBucket: '6-10', points: 3, outcome: 'near' });
+  assert.deepEqual(scorePrediction('0-5', 14), { actualBucket: '11+', points: 0, outcome: 'miss' });
+  assert.deepEqual(scorePrediction('11+', 2), { actualBucket: '0-5', points: 0, outcome: 'miss' });
+});
+
+test('scorecard handles wides, no-balls, byes, wickets & locking accurately', () => {
+  const match = {
+    id: 'm1',
+    title: 'Test Match',
+    team_a: 'IND',
+    team_a_name: 'India',
+    team_b: 'AUS',
+    team_b_name: 'Australia',
+    total_overs: 2,
+    max_wickets: 10,
+    status: 'live'
+  };
+  const balls = [
+    { seq: 1, innings: 1, over: 1, ballInOver: 1, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit', nonStriker: 'Kohli', bowler: 'Starc', runsOffBat: 4, extras: 0, extraType: null },
+    { seq: 2, innings: 1, over: 1, ballInOver: 1, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit', nonStriker: 'Kohli', bowler: 'Starc', runsOffBat: 0, extras: 1, extraType: 'wide' },
+    { seq: 3, innings: 1, over: 1, ballInOver: 1, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit', nonStriker: 'Kohli', bowler: 'Starc', runsOffBat: 6, extras: 1, extraType: 'noball' },
+    { seq: 4, innings: 1, over: 1, ballInOver: 2, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit', nonStriker: 'Kohli', bowler: 'Starc', runsOffBat: 0, extras: 2, extraType: 'legbye' },
+    { seq: 5, innings: 1, over: 1, ballInOver: 3, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit', nonStriker: 'Kohli', bowler: 'Starc', runsOffBat: 0, extras: 0, isWicket: true, wicketType: 'caught', playerOut: 'Rohit', fielder: 'Warner' }
+  ];
+
+  const state = computeMatchState(match, balls);
+  assert.equal(state.scoreboard.runs, 14);
+  assert.equal(state.scoreboard.wickets, 1);
+  assert.equal(state.scoreboard.overs, '0.3'); // wide + noball excluded!
+  assert.equal(state.scoreboard.legalBalls, 3);
+  assert.equal(state.scoreboard.extras, 4);
+  assert.equal(state.innings[0].batters[0].runs, 10); // 4 + 6 (wide/lb excluded)
+  assert.equal(state.innings[0].batters[0].balls, 4); // wide does not count as ball faced
+  assert.equal(state.innings[0].bowlers[0].runs, 12); // legbye excluded from bowler runs
+  assert.equal(isOverLocked(state, 1, 1), true);
+  assert.equal(isOverLocked(state, 1, 2), false);
+});
+
+test('auth password hashing and JWT verification reject tampering', () => {
+  const hash = hashPassword('Secret123!');
+  assert.ok(hash.includes(':'));
+  assert.equal(verifyPassword('Secret123!', hash), true);
+  assert.equal(verifyPassword('WrongPass', hash), false);
+
+  const token = signToken({ id: 'u_1', email: 'a@b.com', name: 'Fan', role: 'fan' }, 'test-secret', 60);
+  const decoded = verifyToken(token, 'test-secret');
+  assert.equal(decoded.sub, 'u_1');
+  assert.equal(decoded.role, 'fan');
+
+  // Tampered signature must fail
+  assert.equal(verifyToken(token + 'x', 'test-secret'), null);
+  assert.equal(verifyToken(token, 'wrong-secret'), null);
+
+  // Expired token must fail
+  const expired = signToken({ id: 'u_1', email: 'a@b.com', name: 'Fan', role: 'fan' }, 'test-secret', -5);
+  assert.equal(verifyToken(expired, 'test-secret'), null);
+});
+
+test('sliding window rate limiter enforces 5 messages per 10s', () => {
+  const limiter = createRateLimiter({ maxRequests: 5, windowMs: 10_000 });
+  try {
+    for (let i = 0; i < 5; i++) {
+      assert.equal(limiter.check('u1').allowed, true);
+    }
+    const sixth = limiter.check('u1');
+    assert.equal(sixth.allowed, false);
+    assert.ok(sixth.retryAfterSeconds >= 1);
+    // Different user is independent
+    assert.equal(limiter.check('u2').allowed, true);
+  } finally {
+    limiter.stop();
+  }
+});
+
+test('AI moderation blocks abuse while allowing excited cricket banter', async () => {
+  const goodMessages = ['What a SIX by Kohli!!', 'Bumrah is unstoppable!', 'Get him out!', '4 runs, crisp drive!'];
+  for (const text of goodMessages) {
+    const res = await moderateChatMessage(text);
+    assert.equal(res.allowed, true, `Expected allowed for: ${text}`);
+  }
+
+  const badMessages = ['you are an idiot loser', 'go kill yourself', 'stfu moron', 'f**k off'.replace('**', 'uc')];
+  for (const text of badMessages) {
+    const res = await moderateChatMessage(text);
+    assert.equal(res.allowed, false, `Expected blocked for: ${text}`);
+  }
+});
+
+test('numeric hallucination guardrail detects invented stats', async () => {
+  const facts = { runs: 42, wickets: 2, overs: '3.2' };
+  assert.equal(hasUnverifiedNumbers('India are 42/2 in 3.2 overs.', facts).invalid, false);
+  assert.equal(hasUnverifiedNumbers('India are 99/2 in 3.2 overs.', facts).invalid, true);
+
+  const c = await generateBallCommentary(
+    { seq: 5, label: '0.5', batter: 'Virat Kohli', bowler: 'Mitchell Starc', battingTeam: 'India', runsOffBat: 6, extras: 0, totalRuns: 6, extraType: null, isWicket: false },
+    { runs: 18, wickets: 0, overs: '0.5' }
+  );
+  assert.ok(c.commentary.includes('Virat Kohli'));
+  assert.ok(c.commentary.includes('Mitchell Starc'));
+  assert.ok(!c.commentary.includes('\n'));
+});

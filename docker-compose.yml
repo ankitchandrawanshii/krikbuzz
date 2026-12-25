@@ -1,0 +1,56 @@
+# G1: Multi-instance horizontal scaling with Redis Pub/Sub + Nginx WebSocket LB
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  app1:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      INSTANCE_ID: krikbuzz-node-1
+      DATABASE_PATH: /data/krikbuzz.db
+      REDIS_URL: redis://redis:6379
+      DEMO_SIM_AUTOSTART: "true"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - redis
+
+  app2:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      INSTANCE_ID: krikbuzz-node-2
+      DATABASE_PATH: /data/krikbuzz.db
+      REDIS_URL: redis://redis:6379
+      DEMO_SIM_AUTOSTART: "false" # app1 drives simulator; app2 fans out via Redis!
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - redis
+      - app1
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app1
+      - app2
+
+volumes:
+  shared-data:
