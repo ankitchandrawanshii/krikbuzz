@@ -1,0 +1,40 @@
+import 'dotenv/config';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const ROOT_DIR = path.resolve(__dirname, '..');
+
+export const config = {
+  port: Number(process.env.PORT || 3000),
+  instanceId: process.env.INSTANCE_ID || `node-${crypto.randomBytes(3).toString('hex')}`,
+  databasePath: process.env.DATABASE_PATH
+    ? process.env.DATABASE_PATH === ':memory:'
+      ? ':memory:'
+      : path.resolve(process.env.DATABASE_PATH)
+    : path.join(ROOT_DIR, 'data', 'krikbuzz.db'),
+  jwtSecret: process.env.JWT_SECRET || 'krikbuzz-dev-secret-change-in-production',
+  jwtExpirySeconds: Number(process.env.JWT_EXPIRY_SECONDS || 60 * 60 * 24 * 7),
+  admin: {
+    email: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.live').toLowerCase(),
+    password: process.env.ADMIN_PASSWORD || 'Admin@12345',
+    name: process.env.ADMIN_NAME || 'Match Admin'
+  },
+  demoSim: {
+    intervalMs: Math.max(250, Number(process.env.DEMO_SIM_INTERVAL_MS || 2500)),
+    autostart: (process.env.DEMO_SIM_AUTOSTART || 'true').toLowerCase() !== 'false',
+    totalOvers: Math.max(2, Number(process.env.DEMO_TOTAL_OVERS || 5)),
+    resetPauseMs: Math.max(1000, Number(process.env.DEMO_RESET_PAUSE_MS || 8000))
+  },
+  redisUrl: process.env.REDIS_URL || '',
+  ai: {
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+    groqApiKey: process.env.GROQ_API_KEY || '',
+    groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+    openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
+    openrouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
+    timeoutMs: Number(process.env.AI_TIMEOUT_MS || 4500)
+  }
+};
