@@ -37,6 +37,9 @@ export default function AuthPage({ onSuccess }) {
         mode === 'signup'
           ? await api.signup({ name, email, password })
           : await api.login({ email, password });
+      if (!data?.token || !data?.user) {
+        throw new Error('Unexpected response from server. Check VITE_API_URL and backend health.');
+      }
       saveAuth(data.token, data.user);
       onSuccess(data.user, data.token);
     } catch (err) {

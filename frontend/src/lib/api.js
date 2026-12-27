@@ -80,6 +80,15 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
 
+  const contentType = res.headers.get('content-type') || '';
+  if (res.ok && !contentType.includes('application/json')) {
+    throw new ApiError(
+      `API misconfigured: "${url}" returned ${contentType || 'non-JSON'} instead of JSON. Set VITE_API_URL to your backend URL and redeploy the frontend.`,
+      502,
+      null
+    );
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
