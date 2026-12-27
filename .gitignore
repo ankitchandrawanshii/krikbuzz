@@ -6,6 +6,12 @@ data/
 *.db-wal
 .env
 .env.local
+.env.*.local
+**/.env
+**/.env.local
+**/.env.*.local
+!.env.example
+!**/.env.example
 coverage/
 *.log
 .DS_Store

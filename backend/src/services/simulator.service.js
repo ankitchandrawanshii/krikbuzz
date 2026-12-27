@@ -1,5 +1,5 @@
-import { computeMatchState, scorePrediction } from './cricket.js';
-import { generateBallCommentary, generateInningsSummary } from './ai.js';
+import { computeMatchState, scorePrediction } from './cricket.service.js';
+import { generateBallCommentary, generateInningsSummary } from './ai.service.js';
 
 const ROSTERS = {
   India: {

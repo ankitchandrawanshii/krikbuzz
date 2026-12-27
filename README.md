@@ -6,35 +6,54 @@ Separated **frontend** (`frontend/`) and **backend** (`backend/`) connected via 
 
 ```text
 krikbuzz-live/
-├── backend/                # Express API, WebSocket replay hub, SQLite (WAL), simulator, grounded AI
+├── backend/                # Layered Express API, WebSocket replay hub, SQLite (WAL), simulator, grounded AI
 │   ├── package.json
-│   ├── .env.example
+│   ├── .env                # Local env (gitignored, auto-loaded from backend/.env)
+│   ├── .env.example        # Env template
 │   ├── Dockerfile
 │   ├── src/
-│   │   ├── index.js        # HTTP + WS server entrypoint (port 3000)
-│   │   ├── config.js       # Env config, CORS_ORIGIN, DB & optional frontend dist path
-│   │   ├── db.js           # SQLite schema & seeded demo/classic matches
-│   │   ├── auth.js         # Salted scrypt + HMAC-SHA256 JWT + role middleware
-│   │   ├── cricket.js      # Scorecard math, overs, CRR/RRR, prediction locking/scoring
-│   │   ├── wsHub.js        # Race-free WS replay buffer (/ws?matchId=...&since=...)
-│   │   ├── pubsub.js       # In-memory default + Redis pub/sub adapter (G1)
-│   │   ├── ai.js           # Grounded commentary, Ask AI + numeric guard, 422 moderation, G2 summary
-│   │   ├── simulator.js    # Always-live demo match simulator
-│   │   └── rateLimiter.js  # Sliding-window rate limit (5 msgs / 10s -> 429)
+│   │   ├── index.js        # Entrypoint: server.listen + graceful SIGINT/SIGTERM shutdown
+│   │   ├── app.js          # Express app wiring, CORS, middleware & route mounting
+│   │   ├── config/
+│   │   │   └── env.js      # Explicit dotenv loader + typed config
+│   │   ├── db/
+│   │   │   └── database.js # SQLite schema, WAL mode, repository & seeded matches
+│   │   ├── middleware/
+│   │   │   ├── auth.js     # Salted scrypt + HMAC-SHA256 JWT + role guards
+│   │   │   └── errorHandler.js
+│   │   ├── routes/
+│   │   │   ├── health.routes.js
+│   │   │   ├── auth.routes.js
+│   │   │   ├── matches.routes.js
+│   │   │   ├── predictions.routes.js
+│   │   │   ├── chat.routes.js
+│   │   │   ├── ask.routes.js
+│   │   │   └── notifications.routes.js
+│   │   ├── services/
+│   │   │   ├── ai.service.js        # Grounded commentary, Ask AI + numeric guard, 422 moderation, G2 summary
+│   │   │   ├── cricket.service.js   # Scorecard math, overs, CRR/RRR, prediction locking/scoring
+│   │   │   ├── simulator.service.js # Always-live demo match simulator
+│   │   │   └── pubsub.service.js    # In-memory default + Redis pub/sub adapter (G1)
+│   │   ├── utils/
+│   │   │   └── rateLimiter.js       # Sliding-window rate limit (5 msgs / 10s -> 429)
+│   │   └── ws/
+│   │       └── wsHub.js             # Race-free WS replay buffer (/ws?matchId=...&since=...)
 │   └── tests/
 │       ├── unit.test.js
 │       ├── contract.test.js
 │       └── load-50-clients.js
 ├── frontend/               # Mobile-first React 19 + Vite 6 + Tailwind v4 PWA
 │   ├── package.json
+│   ├── .env                # Local env (gitignored)
 │   ├── .env.example        # VITE_API_URL, VITE_WS_URL, VITE_PROXY_TARGET
 │   ├── vite.config.js      # Dev proxy forwarding /api and /ws -> backend:3000
 │   ├── Dockerfile
 │   ├── nginx.conf          # Production Nginx serving dist/ & proxying /api + /ws
 │   ├── public/             # manifest.webmanifest, sw.js (offline scorecard), icon.svg
 │   └── src/
-│       ├── lib/api.js      # REST client using VITE_API_URL (or Vite proxy)
-│       ├── lib/ws.js       # Auto-reconnecting WS client using VITE_WS_URL (or same-origin)
+│       ├── config/env.js   # Centralized frontend env constants
+│       ├── lib/api.js      # REST client using API_BASE (or Vite proxy)
+│       ├── lib/ws.js       # Auto-reconnecting WS client using WS_BASE (or same-origin)
 │       └── components/     # Scoreboard, BallFeed, Predictions, Chat, AskMatch (Voice), Auth, Admin
 ├── docker-compose.yml      # redis + backend1 + backend2 + frontend (http://localhost:8080)
 └── package.json            # Root convenience scripts

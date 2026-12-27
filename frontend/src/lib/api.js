@@ -1,4 +1,5 @@
-const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+import { API_BASE } from '../config/env.js';
+
 const TOKEN_KEY = 'krikbuzz_token';
 const USER_KEY = 'krikbuzz_user';
 const OFFLINE_CACHE_PREFIX = 'krikbuzz_match_cache_';

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { config } from './config.js';
+import { config } from '../config/env.js';
 
 const SCRYPT_KEYLEN = 64;
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;

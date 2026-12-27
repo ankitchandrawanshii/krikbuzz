@@ -1,3 +1,5 @@
+import { WS_BASE } from '../config/env.js';
+
 /**
  * Auto-reconnecting WebSocket client that tracks the last received `seq`
  * and always reconnects with `/ws?matchId=<id>&since=<lastSeq>` so zero balls are missed!
@@ -16,9 +18,8 @@ export function connectMatchSocket({
   let pingTimer = null;
 
   function buildUrl() {
-    const customWs = (import.meta.env.VITE_WS_URL || '').replace(/\/+$/, '');
-    if (customWs) {
-      return `${customWs}?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;
+    if (WS_BASE) {
+      return `${WS_BASE}?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;
     }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;

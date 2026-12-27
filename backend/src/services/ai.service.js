@@ -1,4 +1,4 @@
-import { config } from './config.js';
+import { config } from '../config/env.js';
 
 /**
  * Determine which external LLM provider is configured, if any.

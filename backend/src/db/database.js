@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { config } from './config.js';
-import { hashPassword } from './auth.js';
-import { normalizeBall, formatBallLabel, isLegalBall } from './cricket.js';
+import { config } from '../config/env.js';
+import { hashPassword } from '../middleware/auth.js';
+import { normalizeBall, formatBallLabel, isLegalBall } from '../services/cricket.service.js';
 
 export function createDatabase(dbPath = config.databasePath) {
   if (dbPath !== ':memory:') {

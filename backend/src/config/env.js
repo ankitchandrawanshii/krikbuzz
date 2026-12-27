@@ -1,11 +1,21 @@
-import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const BACKEND_DIR = path.resolve(__dirname, '..');
+export const BACKEND_DIR = path.resolve(__dirname, '..', '..');
 export const WORKSPACE_DIR = path.resolve(BACKEND_DIR, '..');
+
+// Explicitly load backend/.env regardless of the shell's current working directory
+const envPath = path.join(BACKEND_DIR, '.env');
+if (fs.existsSync(envPath)) {
+  dotenv.config({ path: envPath });
+} else {
+  dotenv.config();
+}
+
 export const FRONTEND_DIST_DIR = process.env.FRONTEND_DIST_DIR
   ? path.resolve(process.env.FRONTEND_DIST_DIR)
   : path.join(WORKSPACE_DIR, 'frontend', 'dist');
