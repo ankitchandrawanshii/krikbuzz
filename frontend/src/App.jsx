@@ -8,10 +8,10 @@ import {
   BellRing,
   Download,
   LogOut,
-  LogIn,
   Shield,
   AlertTriangle,
-  X
+  X,
+  Loader2
 } from 'lucide-react';
 import {
   api,
@@ -22,7 +22,7 @@ import {
   saveOfflineMatchCache
 } from './lib/api.js';
 import { connectMatchSocket } from './lib/ws.js';
-import AuthModal from './components/AuthModal.jsx';
+import AuthPage from './components/AuthPage.jsx';
 import ScoreboardHeader from './components/ScoreboardHeader.jsx';
 import BallFeedTab from './components/BallFeedTab.jsx';
 import PredictionsTab from './components/PredictionsTab.jsx';
@@ -47,7 +47,7 @@ export default function App() {
   const [wsStatus, setWsStatus] = useState({ state: 'connecting', lastSeq: 0 });
 
   const [user, setUser] = useState(() => getStoredUser());
-  const [showAuth, setShowAuth] = useState(false);
+  const [authChecking, setAuthChecking] = useState(() => Boolean(getStoredToken()));
 
   const [mobileTab, setMobileTab] = useState('live'); // 'live' | 'predict' | 'chat' | 'ask'
   const [desktopRightTab, setDesktopRightTab] = useState('predict'); // 'predict' | 'chat' | 'ask'
@@ -66,13 +66,20 @@ export default function App() {
   // Verify stored token silently on boot
   useEffect(() => {
     const token = getStoredToken();
-    if (!token) return;
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
     api.me()
       .then((res) => setUser(res.user))
-      .catch(() => {
-        clearAuth();
-        setUser(null);
-      });
+      .catch((err) => {
+        // Keep cached session if offline; clear only on unauthorized token
+        if (err?.status === 401 || err?.status === 403) {
+          clearAuth();
+          setUser(null);
+        }
+      })
+      .finally(() => setAuthChecking(false));
   }, []);
 
   // PWA beforeinstallprompt listener (Bonus)
@@ -115,8 +122,9 @@ export default function App() {
     []
   );
 
-  // Load match list & active match data + open resilient WS connection
+  // Load match list & active match data + open resilient WS connection once signed in
   useEffect(() => {
+    if (!user) return;
     let cancelled = false;
     setLoading(true);
     setLoadError('');
@@ -254,7 +262,7 @@ export default function App() {
       cancelled = true;
       socketRef.current?.disconnect();
     };
-  }, [selectedMatchId, refreshMatchDetail, refreshMyPredictions]);
+  }, [user, selectedMatchId, refreshMatchDetail, refreshMyPredictions]);
 
   async function toggleWicketNotifications() {
     if (typeof Notification === 'undefined') return;
@@ -274,9 +282,43 @@ export default function App() {
   }
 
   function handleLogout() {
+    socketRef.current?.disconnect();
+    socketRef.current = null;
     clearAuth();
     setUser(null);
+    setMatch(null);
+    setBalls([]);
+    setSummaries([]);
+    setLeaderboard([]);
     setMyPredictions([]);
+    setChatMessages([]);
+    setLoadError('');
+    setLoading(true);
+  }
+
+  // Brief session check screen to avoid login flicker when already signed in
+  if (authChecking) {
+    return (
+      <div className="stadium-bg flex min-h-screen flex-col items-center justify-center gap-3 text-slate-300">
+        <img src="/icon.svg" alt="Krikbuzz Live" className="h-12 w-12 rounded-2xl shadow-lg" />
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
+          <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+          Loading Krikbuzz Live…
+        </div>
+      </div>
+    );
+  }
+
+  // Always show Sign In / Sign Up page first when not authenticated
+  if (!user) {
+    return (
+      <AuthPage
+        onSuccess={(authedUser) => {
+          setUser(authedUser);
+          setLoading(true);
+        }}
+      />
+    );
   }
 
   return (
@@ -322,32 +364,21 @@ export default function App() {
               {notifEnabled ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
             </button>
 
-            {user ? (
-              <div className="flex items-center gap-1.5">
-                <span className="hidden items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 sm:inline-flex">
-                  {user.role === 'admin' && <Shield className="h-3.5 w-3.5 text-amber-400" />}
-                  {user.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign out"
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-400/50 hover:text-white"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Out</span>
-                </button>
-              </div>
-            ) : (
+            <div className="flex items-center gap-1.5">
+              <span className="hidden items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 sm:inline-flex">
+                {user.role === 'admin' && <Shield className="h-3.5 w-3.5 text-amber-400" />}
+                {user.name}
+              </span>
               <button
                 type="button"
-                onClick={() => setShowAuth(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-amber-300"
+                onClick={handleLogout}
+                aria-label="Sign out"
+                className="inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-400/50 hover:text-white"
               >
-                <LogIn className="h-3.5 w-3.5" />
-                Sign in
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Out</span>
               </button>
-            )}
+            </div>
           </div>
         </div>
       </header>
@@ -459,7 +490,7 @@ export default function App() {
                     user={user}
                     myPredictions={myPredictions}
                     leaderboard={leaderboard}
-                    onRequireAuth={() => setShowAuth(true)}
+                    onRequireAuth={handleLogout}
                     onPredictionSaved={() => {
                       refreshMyPredictions(selectedMatchId);
                       refreshMatchDetail(selectedMatchId);
@@ -471,7 +502,7 @@ export default function App() {
                     matchId={selectedMatchId}
                     user={user}
                     messages={chatMessages}
-                    onRequireAuth={() => setShowAuth(true)}
+                    onRequireAuth={handleLogout}
                   />
                 )}
                 {desktopRightTab === 'ask' && <AskMatchTab matchId={selectedMatchId} />}
@@ -490,7 +521,7 @@ export default function App() {
                   user={user}
                   myPredictions={myPredictions}
                   leaderboard={leaderboard}
-                  onRequireAuth={() => setShowAuth(true)}
+                  onRequireAuth={handleLogout}
                   onPredictionSaved={() => {
                     refreshMyPredictions(selectedMatchId);
                     refreshMatchDetail(selectedMatchId);
@@ -502,7 +533,7 @@ export default function App() {
                   matchId={selectedMatchId}
                   user={user}
                   messages={chatMessages}
-                  onRequireAuth={() => setShowAuth(true)}
+                  onRequireAuth={handleLogout}
                 />
               )}
               {mobileTab === 'ask' && <AskMatchTab matchId={selectedMatchId} />}
@@ -541,16 +572,6 @@ export default function App() {
           })}
         </div>
       </nav>
-
-      {showAuth && (
-        <AuthModal
-          onClose={() => setShowAuth(false)}
-          onSuccess={(authedUser) => {
-            setUser(authedUser);
-            refreshMyPredictions(selectedMatchId);
-          }}
-        />
-      )}
     </div>
   );
 }
