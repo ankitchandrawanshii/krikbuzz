@@ -53,7 +53,13 @@ export default function App() {
 
   const [mobileTab, setMobileTab] = useState('live'); // 'live' | 'predict' | 'chat' | 'ask'
   const [desktopRightTab, setDesktopRightTab] = useState('predict'); // 'predict' | 'chat' | 'ask'
-  const [showRealLive, setShowRealLive] = useState(false);
+  const [showRealLive, setShowRealLive] = useState(() => {
+    try {
+      return localStorage.getItem('krikbuzz_view_mode') === 'real';
+    } catch {
+      return false;
+    }
+  });
 
   const [wicketFlash, setWicketFlash] = useState(false);
   const [wicketToast, setWicketToast] = useState(null);
@@ -65,6 +71,19 @@ export default function App() {
   const socketRef = useRef(null);
   const notifEnabledRef = useRef(notifEnabled);
   notifEnabledRef.current = notifEnabled;
+  const showRealLiveRef = useRef(showRealLive);
+  showRealLiveRef.current = showRealLive;
+
+  function switchViewMode(mode) {
+    const isReal = mode === 'real';
+    setShowRealLive(isReal);
+    if (isReal) setWicketToast(null);
+    try {
+      localStorage.setItem('krikbuzz_view_mode', isReal ? 'real' : 'demo');
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   // Verify stored token silently on boot
   useEffect(() => {
@@ -219,6 +238,7 @@ export default function App() {
                 return [...rest, evt.summary].sort((a, b) => a.innings - b.innings);
               });
             } else if (evt.type === 'wicket_alert') {
+              if (showRealLiveRef.current) return; // Don't interrupt Real Live view with demo alerts
               setWicketFlash(true);
               setWicketToast({ title: evt.title, body: evt.body, seq: evt.seq });
               setTimeout(() => setWicketFlash(false), 1000);
@@ -342,19 +362,38 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => setShowRealLive((v) => !v)}
-              aria-pressed={showRealLive}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                showRealLive
-                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                  : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:border-emerald-400/40 hover:text-white'
-              }`}
+            <div
+              role="group"
+              aria-label="Match view mode"
+              className="inline-flex rounded-full border border-slate-700/80 bg-slate-900/90 p-0.5"
             >
-              <Globe className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Real Live</span>
-            </button>
+              <button
+                type="button"
+                aria-pressed={!showRealLive}
+                onClick={() => switchViewMode('demo')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  !showRealLive
+                    ? 'bg-amber-400 text-slate-950 shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Radio className="h-3 w-3" />
+                <span>Demo AI</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={showRealLive}
+                onClick={() => switchViewMode('real')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  showRealLive
+                    ? 'bg-emerald-400 text-slate-950 shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Globe className="h-3 w-3" />
+                <span>Real Live</span>
+              </button>
+            </div>
 
             {installPrompt && (
               <button
@@ -425,9 +464,9 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-6xl space-y-4 px-3 pt-4 sm:px-4">
-        {showRealLive && <LiveMatchesPanel isAdmin={user?.role === 'admin'} />}
-
-        {loading ? (
+        {showRealLive ? (
+          <LiveMatchesPanel isAdmin={user?.role === 'admin'} />
+        ) : loading ? (
           <div className="card-glass animate-pulse space-y-4 rounded-2xl p-6">
             <div className="h-4 w-40 rounded bg-slate-800" />
             <div className="h-12 w-64 rounded bg-slate-800" />
@@ -561,36 +600,38 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile bottom navigation bar */}
-      <nav
-        aria-label="Primary navigation"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-800/90 bg-[#070b10]/95 backdrop-blur-lg lg:hidden"
-      >
-        <div className="grid grid-cols-4 px-2 pt-1.5">
-          {[
-            ['live', 'Live', Radio],
-            ['predict', 'Predict', Trophy],
-            ['chat', 'Chat', MessageSquare],
-            ['ask', 'Ask AI', Sparkles]
-          ].map(([id, label, Icon]) => {
-            const active = mobileTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setMobileTab(id)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition ${
-                  active ? 'text-amber-400' : 'text-slate-500 hover:text-slate-300'
-                }`}
-              >
-                <Icon className={`h-5 w-5 ${active ? 'scale-105' : ''}`} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Mobile bottom navigation bar (Demo AI match centre only) */}
+      {!showRealLive && (
+        <nav
+          aria-label="Primary navigation"
+          className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-800/90 bg-[#070b10]/95 backdrop-blur-lg lg:hidden"
+        >
+          <div className="grid grid-cols-4 px-2 pt-1.5">
+            {[
+              ['live', 'Live', Radio],
+              ['predict', 'Predict', Trophy],
+              ['chat', 'Chat', MessageSquare],
+              ['ask', 'Ask AI', Sparkles]
+            ].map(([id, label, Icon]) => {
+              const active = mobileTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMobileTab(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition ${
+                    active ? 'text-amber-400' : 'text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  <Icon className={`h-5 w-5 ${active ? 'scale-105' : ''}`} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

@@ -8,13 +8,14 @@ export default function LiveMatchesPanel({ isAdmin }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [filter, setFilter] = useState('all'); // 'all' | 'live' | 'india'
+  const [filter, setFilter] = useState(null); // auto-picks 'live' when live matches exist
 
   const load = useCallback(async () => {
     setError('');
     try {
       const res = await api.getLiveMatches();
       setData(res);
+      setFilter((cur) => (cur !== null ? cur : res.liveCount > 0 ? 'live' : 'all'));
     } catch (err) {
       setError(err.message || 'Could not load real live matches.');
     } finally {
@@ -47,9 +48,10 @@ export default function LiveMatchesPanel({ isAdmin }) {
     }
   }
 
+  const activeFilter = filter ?? 'all';
   const matches = (data?.matches || []).filter((m) => {
-    if (filter === 'live') return m.isLive;
-    if (filter === 'india') return m.isIndia;
+    if (activeFilter === 'live') return m.isLive;
+    if (activeFilter === 'india') return m.isIndia;
     return true;
   });
 
@@ -164,7 +166,7 @@ export default function LiveMatchesPanel({ isAdmin }) {
                   type="button"
                   onClick={() => setFilter(id)}
                   className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                    filter === id
+                    activeFilter === id
                       ? 'bg-slate-100 text-slate-950'
                       : 'bg-slate-900/80 text-slate-400 hover:text-white'
                   }`}
