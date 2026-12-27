@@ -1,34 +1,15 @@
 {
   "name": "krikbuzz-live",
   "version": "1.0.0",
-  "description": "Krikbuzz Live — real-time cricket match centre with AI commentary, grounded Q&A, predictions, chat moderation, and WebSocket fan-out",
-  "type": "module",
+  "private": true,
+  "description": "Krikbuzz Live monorepo — separate frontend (React + Vite PWA) and backend (Express + WS + SQLite + AI)",
   "scripts": {
-    "dev": "node --watch server/index.js",
-    "dev:client": "vite",
-    "build": "vite build",
-    "start": "node server/index.js",
-    "start:instance2": "node server/index.js",
-    "test": "node --test tests/*.test.js",
-    "test:load": "node tests/load-50-clients.js"
-  },
-  "engines": {
-    "node": ">=22.5.0"
-  },
-  "dependencies": {
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "lucide-react": "^0.469.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "redis": "^4.7.0",
-    "ws": "^8.18.0"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4.0.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "tailwindcss": "^4.0.0",
-    "vite": "^6.0.5"
+    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "start": "npm run start --prefix backend",
+    "test": "npm test --prefix backend",
+    "test:load": "npm run test:load --prefix backend"
   }
 }

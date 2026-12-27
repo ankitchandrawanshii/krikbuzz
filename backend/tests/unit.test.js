@@ -7,10 +7,10 @@ import {
   computeRunRate,
   computeMatchState,
   isOverLocked
-} from '../server/cricket.js';
-import { hashPassword, verifyPassword, signToken, verifyToken } from '../server/auth.js';
-import { createRateLimiter } from '../server/rateLimiter.js';
-import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary } from '../server/ai.js';
+} from '../src/cricket.js';
+import { hashPassword, verifyPassword, signToken, verifyToken } from '../src/auth.js';
+import { createRateLimiter } from '../src/rateLimiter.js';
+import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary } from '../src/ai.js';
 
 test('overs formatting counts legal balls only', () => {
   assert.equal(formatOvers(0), '0.0');

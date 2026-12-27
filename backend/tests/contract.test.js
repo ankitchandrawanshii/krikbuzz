@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
-import { createAppServer } from '../server/index.js';
-import { config } from '../server/config.js';
+import { createAppServer } from '../src/index.js';
+import { config } from '../src/config.js';
 
 async function startTestServer() {
   const appSrv = await createAppServer({

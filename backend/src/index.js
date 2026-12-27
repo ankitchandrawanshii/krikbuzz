@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
-import { config, ROOT_DIR } from './config.js';
+import { config } from './config.js';
 import { createDatabase } from './db.js';
 import { createAuthMiddleware, signToken, verifyPassword } from './auth.js';
 import { BUCKETS, computeMatchState, isOverLocked } from './cricket.js';
@@ -51,7 +51,10 @@ export async function createAppServer(options = {}) {
     resetPauseMs
   });
 
-  app.use(cors());
+  const corsOrigins = config.corsOrigin === '*'
+    ? '*'
+    : config.corsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
+  app.use(cors({ origin: corsOrigins }));
   app.use(express.json({ limit: '256kb' }));
   app.use(attachUser);
 
@@ -366,8 +369,8 @@ export async function createAppServer(options = {}) {
     res.status(404).json({ error: 'API route not found' });
   });
 
-  // Serve built React PWA frontend from dist/ if present
-  const distDir = path.join(ROOT_DIR, 'dist');
+  // Serve built React PWA frontend from ../frontend/dist if present (single-port mode)
+  const distDir = config.frontendDistDir;
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir, { index: false }));
     app.get('*', (_req, res) => {
@@ -376,9 +379,9 @@ export async function createAppServer(options = {}) {
   } else {
     app.get('/', (_req, res) => {
       res.json({
-        name: 'Krikbuzz Live API',
+        name: 'Krikbuzz Live Backend API',
         status: 'ok',
-        message: 'Run `npm run build` to serve the web UI from this port, or `npm run dev:client` during development.'
+        message: 'Backend is running independently. Start the frontend in /frontend (`npm run dev`) or build it (`npm run build`).'
       });
     });
   }

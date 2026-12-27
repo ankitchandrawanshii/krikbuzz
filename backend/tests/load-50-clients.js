@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
-import { createAppServer } from '../server/index.js';
-import { config } from '../server/config.js';
+import { createAppServer } from '../src/index.js';
+import { config } from '../src/config.js';
 
 const CLIENT_COUNT = Number(process.env.CLIENTS || 50);
 const TARGET_URL = process.env.TARGET_URL || '';

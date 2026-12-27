@@ -16,6 +16,10 @@ export function connectMatchSocket({
   let pingTimer = null;
 
   function buildUrl() {
+    const customWs = (import.meta.env.VITE_WS_URL || '').replace(/\/+$/, '');
+    if (customWs) {
+      return `${customWs}?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;
+    }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;
   }

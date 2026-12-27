@@ -4,16 +4,22 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const ROOT_DIR = path.resolve(__dirname, '..');
+export const BACKEND_DIR = path.resolve(__dirname, '..');
+export const WORKSPACE_DIR = path.resolve(BACKEND_DIR, '..');
+export const FRONTEND_DIST_DIR = process.env.FRONTEND_DIST_DIR
+  ? path.resolve(process.env.FRONTEND_DIST_DIR)
+  : path.join(WORKSPACE_DIR, 'frontend', 'dist');
 
 export const config = {
   port: Number(process.env.PORT || 3000),
   instanceId: process.env.INSTANCE_ID || `node-${crypto.randomBytes(3).toString('hex')}`,
+  corsOrigin: process.env.CORS_ORIGIN || '*',
+  frontendDistDir: FRONTEND_DIST_DIR,
   databasePath: process.env.DATABASE_PATH
     ? process.env.DATABASE_PATH === ':memory:'
       ? ':memory:'
-      : path.resolve(process.env.DATABASE_PATH)
-    : path.join(ROOT_DIR, 'data', 'krikbuzz.db'),
+      : path.resolve(BACKEND_DIR, process.env.DATABASE_PATH)
+    : path.join(BACKEND_DIR, 'data', 'krikbuzz.db'),
   jwtSecret: process.env.JWT_SECRET || 'krikbuzz-dev-secret-change-in-production',
   jwtExpirySeconds: Number(process.env.JWT_EXPIRY_SECONDS || 60 * 60 * 24 * 7),
   admin: {

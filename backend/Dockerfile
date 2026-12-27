@@ -4,11 +4,11 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-COPY . .
-RUN npm run build
+COPY src ./src
+COPY .env.example ./.env.example
 
 ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
 
-CMD ["node", "server/index.js"]
+CMD ["node", "src/index.js"]
