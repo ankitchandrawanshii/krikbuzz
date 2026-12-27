@@ -223,8 +223,16 @@ export default function LiveMatchesPanel({ isAdmin }) {
                         <div key={i} className="flex items-center justify-between gap-2 text-xs">
                           <span className="truncate text-slate-300">{sc.inning}</span>
                           <span className="shrink-0 font-mono-num font-bold text-white">
-                            {sc.runs}/{sc.wickets}{' '}
-                            <span className="font-normal text-slate-400">({sc.overs})</span>
+                            {sc.runs !== null && sc.runs !== undefined ? (
+                              <>
+                                {sc.runs}/{sc.wickets}{' '}
+                                {sc.overs !== '' && sc.overs !== undefined && (
+                                  <span className="font-normal text-slate-400">({sc.overs})</span>
+                                )}
+                              </>
+                            ) : (
+                              sc.rawScore
+                            )}
                           </span>
                         </div>
                       ))

@@ -11,7 +11,7 @@ import {
 import { hashPassword, verifyPassword, signToken, verifyToken } from '../src/middleware/auth.js';
 import { createRateLimiter } from '../src/utils/rateLimiter.js';
 import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary, answerMatchQuestion } from '../src/services/ai.service.js';
-import { createLiveMatchesService, normalizeExternalMatch, sortLiveMatches } from '../src/services/liveMatches.service.js';
+import { createLiveMatchesService, normalizeExternalMatch, normalizeCricScoreMatch, sortLiveMatches } from '../src/services/liveMatches.service.js';
 
 test('overs formatting counts legal balls only', () => {
   assert.equal(formatOvers(0), '0.0');
@@ -192,26 +192,30 @@ test('CricketData live matches service normalizes, sorts India live first, and c
   assert.deepEqual(uncfgRes.matches, []);
 
   let calls = 0;
-  const mockFetch = async () => {
+  const mockFetch = async (url) => {
     calls += 1;
-    return {
-      ok: true,
-      json: async () => ({
-        status: 'success',
-        info: { hitsToday: 7, hitsLimit: 100 },
-        data: [
-          { id: 'c1', name: 'ENG vs AUS', matchType: 'odi', status: 'Ended', teams: ['England', 'Australia'], matchStarted: true, matchEnded: true, score: [] },
-          { id: 'l1', name: 'IND vs SL', matchType: 't20', status: 'IND batting', teams: ['India', 'Sri Lanka'], matchStarted: true, matchEnded: false, score: [{ r: 142, w: 3, o: 15.2, inning: 'India Inning 1' }] },
-          { id: 'l2', name: 'NZ vs PAK', matchType: 't20', status: 'Live', teams: ['New Zealand', 'Pakistan'], matchStarted: true, matchEnded: false, score: [] }
-        ]
-      })
-    };
+    if (String(url).includes('/cricScore')) {
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'success',
+          info: { hitsToday: 7, hitsLimit: 100 },
+          data: [
+            { id: 'c1', name: 'ENG vs AUS', matchType: 'odi', ms: 'result', status: 'ENG won', t1: 'England [ENG]', t2: 'Australia [AUS]', t1s: '250/8 (50)', t2s: '240/10 (49.2)' },
+            { id: 'l1', name: 'IND vs SL', matchType: 't20', ms: 'live', status: 'IND need 20 runs', t1: 'India [IND]', t2: 'Sri Lanka [SL]', t1s: '142/3 (15.2)', t2s: '161/6 (20)' },
+            { id: 'l2', name: 'NZ vs PAK', matchType: 't20', ms: 'live', status: 'Live', t1: 'New Zealand [NZ]', t2: 'Pakistan [PAK]', t1s: '', t2s: '' }
+          ]
+        })
+      };
+    }
+    throw new Error('Unexpected fallback call: ' + url);
   };
 
   const svc = createLiveMatchesService({ apiKey: 'test-key', cacheTtlMs: 300_000, fetchFn: mockFetch });
   const first = await svc.getLiveMatches();
   const second = await svc.getLiveMatches();
-  assert.equal(calls, 1); // Served second call from cache — protects free quota!
+  assert.equal(calls, 1); // Single cricScore hit, second served from cache!
+  assert.equal(first.endpointUsed, 'cricScore');
   assert.equal(first.configured, true);
   assert.equal(first.cached, false);
   assert.equal(second.cached, true);
@@ -219,6 +223,11 @@ test('CricketData live matches service normalizes, sorts India live first, and c
   assert.equal(first.quota.hitsToday, 7);
   assert.equal(first.matches[0].id, 'l1'); // India live match sorted #1!
   assert.equal(first.matches[0].scores[0].runs, 142);
+  assert.equal(first.matches[0].teams[0].shortName, 'IND');
+
+  const cs = normalizeCricScoreMatch({ id: 's1', t1: 'India [IND]', t2: 'Sri Lanka [SL]', t1s: '10/0 (1.0)', ms: 'live' });
+  assert.equal(cs.isIndia, true);
+  assert.equal(cs.isLive, true);
 
   const normalized = normalizeExternalMatch({ id: 'x', teams: ['India', 'Sri Lanka'], matchStarted: true, matchEnded: false });
   assert.equal(normalized.isIndia, true);
