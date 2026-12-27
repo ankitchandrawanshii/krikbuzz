@@ -10,11 +10,13 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { computeMatchState } from './services/cricket.service.js';
 import { createPubSub } from './services/pubsub.service.js';
 import { createMatchSimulator } from './services/simulator.service.js';
+import { createLiveMatchesService } from './services/liveMatches.service.js';
 import { createRateLimiter } from './utils/rateLimiter.js';
 import { createWsHub } from './ws/wsHub.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createMatchesRouter } from './routes/matches.routes.js';
+import { createLiveMatchesRouter } from './routes/liveMatches.routes.js';
 import { createPredictionsRouter } from './routes/predictions.routes.js';
 import { createChatRouter } from './routes/chat.routes.js';
 import { createAskRouter } from './routes/ask.routes.js';
@@ -33,6 +35,7 @@ export async function createAppServer(options = {}) {
   const { attachUser, requireAuth, requireAdmin } = createAuthMiddleware((id) => repo.findUserById(id));
   const chatLimiter = createRateLimiter({ maxRequests: 5, windowMs: 10_000 });
   const askLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
+  const liveMatchesService = createLiveMatchesService();
 
   function getMatchState(matchId) {
     const match = repo.getMatch(matchId);
@@ -68,6 +71,7 @@ export async function createAppServer(options = {}) {
   app.use('/api', createHealthRouter({ instanceId, pubsub, wsHub, simulator, repo }));
   app.use('/api/auth', createAuthRouter({ repo, requireAuth }));
   app.use('/api/matches', createMatchesRouter({ repo, getMatchState, simulator, requireAdmin }));
+  app.use('/api/live-matches', createLiveMatchesRouter({ liveMatchesService, requireAdmin }));
   app.use('/api/matches', createPredictionsRouter({ repo, getMatchState, requireAuth }));
   app.use('/api/matches', createChatRouter({ repo, wsHub, chatLimiter, requireAuth }));
   app.use('/api/matches', createAskRouter({ repo, askLimiter }));

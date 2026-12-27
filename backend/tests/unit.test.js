@@ -11,6 +11,7 @@ import {
 import { hashPassword, verifyPassword, signToken, verifyToken } from '../src/middleware/auth.js';
 import { createRateLimiter } from '../src/utils/rateLimiter.js';
 import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary, answerMatchQuestion } from '../src/services/ai.service.js';
+import { createLiveMatchesService, normalizeExternalMatch, sortLiveMatches } from '../src/services/liveMatches.service.js';
 
 test('overs formatting counts legal balls only', () => {
   assert.equal(formatOvers(0), '0.0');
@@ -182,4 +183,44 @@ test('Ask AI handles Hinglish and multi-part batting/wicket questions + Hinglish
 
   const predictRefusal = await answerMatchQuestion('kon jeetega match', state, balls);
   assert.equal(predictRefusal.refused, true);
+});
+
+test('CricketData live matches service normalizes, sorts India live first, and caches quota', async () => {
+  const unconfigured = createLiveMatchesService({ apiKey: '' });
+  const uncfgRes = await unconfigured.getLiveMatches();
+  assert.equal(uncfgRes.configured, false);
+  assert.deepEqual(uncfgRes.matches, []);
+
+  let calls = 0;
+  const mockFetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        status: 'success',
+        info: { hitsToday: 7, hitsLimit: 100 },
+        data: [
+          { id: 'c1', name: 'ENG vs AUS', matchType: 'odi', status: 'Ended', teams: ['England', 'Australia'], matchStarted: true, matchEnded: true, score: [] },
+          { id: 'l1', name: 'IND vs SL', matchType: 't20', status: 'IND batting', teams: ['India', 'Sri Lanka'], matchStarted: true, matchEnded: false, score: [{ r: 142, w: 3, o: 15.2, inning: 'India Inning 1' }] },
+          { id: 'l2', name: 'NZ vs PAK', matchType: 't20', status: 'Live', teams: ['New Zealand', 'Pakistan'], matchStarted: true, matchEnded: false, score: [] }
+        ]
+      })
+    };
+  };
+
+  const svc = createLiveMatchesService({ apiKey: 'test-key', cacheTtlMs: 300_000, fetchFn: mockFetch });
+  const first = await svc.getLiveMatches();
+  const second = await svc.getLiveMatches();
+  assert.equal(calls, 1); // Served second call from cache — protects free quota!
+  assert.equal(first.configured, true);
+  assert.equal(first.cached, false);
+  assert.equal(second.cached, true);
+  assert.equal(first.liveCount, 2);
+  assert.equal(first.quota.hitsToday, 7);
+  assert.equal(first.matches[0].id, 'l1'); // India live match sorted #1!
+  assert.equal(first.matches[0].scores[0].runs, 142);
+
+  const normalized = normalizeExternalMatch({ id: 'x', teams: ['India', 'Sri Lanka'], matchStarted: true, matchEnded: false });
+  assert.equal(normalized.isIndia, true);
+  assert.equal(sortLiveMatches([normalized]).length, 1);
 });

@@ -11,7 +11,8 @@ import {
   Shield,
   AlertTriangle,
   X,
-  Loader2
+  Loader2,
+  Globe
 } from 'lucide-react';
 import {
   api,
@@ -29,6 +30,7 @@ import PredictionsTab from './components/PredictionsTab.jsx';
 import ChatTab from './components/ChatTab.jsx';
 import AskMatchTab from './components/AskMatchTab.jsx';
 import AdminControls from './components/AdminControls.jsx';
+import LiveMatchesPanel from './components/LiveMatchesPanel.jsx';
 
 export default function App() {
   const [matches, setMatches] = useState([]);
@@ -51,6 +53,7 @@ export default function App() {
 
   const [mobileTab, setMobileTab] = useState('live'); // 'live' | 'predict' | 'chat' | 'ask'
   const [desktopRightTab, setDesktopRightTab] = useState('predict'); // 'predict' | 'chat' | 'ask'
+  const [showRealLive, setShowRealLive] = useState(false);
 
   const [wicketFlash, setWicketFlash] = useState(false);
   const [wicketToast, setWicketToast] = useState(null);
@@ -339,6 +342,20 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRealLive((v) => !v)}
+              aria-pressed={showRealLive}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                showRealLive
+                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                  : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:border-emerald-400/40 hover:text-white'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Real Live</span>
+            </button>
+
             {installPrompt && (
               <button
                 type="button"
@@ -408,6 +425,8 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-6xl space-y-4 px-3 pt-4 sm:px-4">
+        {showRealLive && <LiveMatchesPanel isAdmin={user?.role === 'admin'} />}
+
         {loading ? (
           <div className="card-glass animate-pulse space-y-4 rounded-2xl p-6">
             <div className="h-4 w-40 rounded bg-slate-800" />

@@ -52,5 +52,11 @@ export const config = {
     openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
     openrouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
     timeoutMs: Number(process.env.AI_TIMEOUT_MS || 4500)
+  },
+  cricketApi: {
+    apiKey: process.env.CRICKET_API_KEY || '',
+    baseUrl: (process.env.CRICKET_API_BASE_URL || 'https://api.cricapi.com/v1').replace(/\/+$/, ''),
+    cacheTtlMs: Math.max(60_000, Number(process.env.CRICKET_CACHE_TTL_MS || 300_000)),
+    timeoutMs: Number(process.env.CRICKET_API_TIMEOUT_MS || 6000)
   }
 };
