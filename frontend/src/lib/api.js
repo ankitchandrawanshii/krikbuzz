@@ -125,5 +125,7 @@ export const api = {
   getSummaries: (matchId) =>
     apiRequest(`/api/matches/${encodeURIComponent(matchId)}/summaries`),
   getLiveMatches: () => apiRequest('/api/live-matches'),
-  refreshLiveMatches: () => apiRequest('/api/live-matches/refresh', { method: 'POST' })
+  refreshLiveMatches: () => apiRequest('/api/live-matches/refresh', { method: 'POST' }),
+  getLiveMatchInfo: (matchId, refresh = false) =>
+    apiRequest(`/api/live-matches/${encodeURIComponent(matchId)}${refresh ? '?refresh=true' : ''}`)
 };

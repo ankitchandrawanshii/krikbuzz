@@ -1,6 +1,7 @@
 import { config } from '../config/env.js';
 
-const MIN_MANUAL_REFRESH_COOLDOWN_MS = 60_000; // Protect free-tier 100 hits/day quota
+const MIN_MANUAL_REFRESH_COOLDOWN_MS = 20_000; // Protect free-tier 100 hits/day quota
+const MATCH_INFO_CACHE_MS = 20_000; // Short cache for direct single-match live refresh
 
 function parseTeamLabel(rawLabel) {
   const str = String(rawLabel || '').trim();
@@ -314,5 +315,60 @@ export function createLiveMatchesService({
     return inflight;
   }
 
-  return { isConfigured, getLiveMatches };
+  const matchInfoCache = new Map(); // matchId -> { data, cachedAt }
+
+  async function getMatchInfo(matchId, { forceRefresh = false } = {}) {
+    if (!isConfigured()) {
+      return { configured: false, match: null, error: 'CRICKET_API_KEY is not configured.' };
+    }
+    const cleanId = String(matchId || '').trim();
+    if (!cleanId) return { configured: true, match: null, error: 'Match ID required.' };
+
+    const cachedEntry = matchInfoCache.get(cleanId);
+    const age = cachedEntry ? Date.now() - cachedEntry.cachedAt : Infinity;
+    if (cachedEntry && age < MATCH_INFO_CACHE_MS && !forceRefresh) {
+      return {
+        configured: true,
+        cached: true,
+        quota: cache.quota,
+        cachedAt: new Date(cachedEntry.cachedAt).toISOString(),
+        match: cachedEntry.data
+      };
+    }
+
+    const key = apiKey.trim();
+    const payload = await requestJson(
+      `${baseUrl}/match_info?apikey=${encodeURIComponent(key)}&id=${encodeURIComponent(cleanId)}`
+    );
+    const normalized = normalizeExternalMatch(payload.data);
+    const info = payload.info || {};
+    const quota = {
+      hitsToday: Number(info.hitsToday ?? cache.quota?.hitsToday ?? 0),
+      hitsLimit: Number(info.hitsLimit ?? cache.quota?.hitsLimit ?? 100)
+    };
+    cache = { ...cache, quota };
+
+    const now = Date.now();
+    matchInfoCache.set(cleanId, { data: normalized, cachedAt: now });
+
+    // Also update this match inside the main list cache so UI stays in sync!
+    if (normalized) {
+      cache = {
+        ...cache,
+        matches: sortLiveMatches(
+          cache.matches.map((m) => (m.id === normalized.id ? { ...m, ...normalized, series: m.series } : m))
+        )
+      };
+    }
+
+    return {
+      configured: true,
+      cached: false,
+      quota,
+      cachedAt: new Date(now).toISOString(),
+      match: normalized
+    };
+  }
+
+  return { isConfigured, getLiveMatches, getMatchInfo };
 }

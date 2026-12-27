@@ -6,6 +6,7 @@ export default function LiveMatchesPanel({ isAdmin }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshingId, setRefreshingId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState(null); // auto-picks 'live' when live matches exist
@@ -39,12 +40,40 @@ export default function LiveMatchesPanel({ isAdmin }) {
       if (res.cooldownSec > 0) {
         setNotice(`Quota shield active — try manual refresh again in ${res.cooldownSec}s.`);
       } else {
-        setNotice('Refreshed live scores from CricketData.org.');
+        setNotice(`Synced from CricketData (${new Date(res.cachedAt).toLocaleTimeString()}). Note: free-tier scores can lag 1–3 min behind TV.`);
       }
     } catch (err) {
       setError(err.message || 'Refresh failed.');
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function handleMatchRefresh(matchId) {
+    setRefreshingId(matchId);
+    setNotice('');
+    setError('');
+    try {
+      const res = await api.getLiveMatchInfo(matchId, isAdmin);
+      if (res.match) {
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                quota: res.quota || prev.quota,
+                cachedAt: res.cachedAt || prev.cachedAt,
+                matches: prev.matches.map((m) =>
+                  m.id === res.match.id ? { ...m, ...res.match, series: m.series } : m
+                )
+              }
+            : prev
+        );
+        setNotice(`Direct score synced for ${res.match.name} (${new Date(res.cachedAt).toLocaleTimeString()}).`);
+      }
+    } catch (err) {
+      setError(err.message || 'Could not fetch latest match info.');
+    } finally {
+      setRefreshingId(null);
     }
   }
 
@@ -177,7 +206,7 @@ export default function LiveMatchesPanel({ isAdmin }) {
             </div>
             {data.cachedAt && (
               <span className="font-mono-num text-[10px] text-slate-500">
-                Updated {new Date(data.cachedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                Updated {new Date(data.cachedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
             )}
           </div>
@@ -247,12 +276,27 @@ export default function LiveMatchesPanel({ isAdmin }) {
                   </div>
 
                   <p className="mt-2.5 text-[11px] font-medium text-amber-200">{m.status}</p>
-                  {m.venue && (
-                    <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-slate-500">
-                      <MapPin className="h-3 w-3 shrink-0" />
-                      {m.venue}
-                    </p>
-                  )}
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    {m.venue ? (
+                      <p className="flex min-w-0 items-center gap-1 truncate text-[10px] text-slate-500">
+                        <MapPin className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{m.venue}</span>
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    {m.isLive && (
+                      <button
+                        type="button"
+                        disabled={refreshingId === m.id}
+                        onClick={() => handleMatchRefresh(m.id)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-2.5 w-2.5 ${refreshingId === m.id ? 'animate-spin' : ''}`} />
+                        Sync score
+                      </button>
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
