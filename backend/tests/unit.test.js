@@ -10,7 +10,7 @@ import {
 } from '../src/services/cricket.service.js';
 import { hashPassword, verifyPassword, signToken, verifyToken } from '../src/middleware/auth.js';
 import { createRateLimiter } from '../src/utils/rateLimiter.js';
-import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary } from '../src/services/ai.service.js';
+import { moderateChatMessage, hasUnverifiedNumbers, generateBallCommentary, answerMatchQuestion } from '../src/services/ai.service.js';
 
 test('overs formatting counts legal balls only', () => {
   assert.equal(formatOvers(0), '0.0');
@@ -140,4 +140,46 @@ test('numeric hallucination guardrail detects invented stats', async () => {
   assert.ok(c.commentary.includes('Virat Kohli'));
   assert.ok(c.commentary.includes('Mitchell Starc'));
   assert.ok(!c.commentary.includes('\n'));
+});
+
+test('Ask AI handles Hinglish and multi-part batting/wicket questions + Hinglish refusals', async () => {
+  const match = {
+    id: 'demo',
+    title: 'IND vs AUS',
+    team_a: 'IND',
+    team_a_name: 'India',
+    team_b: 'AUS',
+    team_b_name: 'Australia',
+    total_overs: 5,
+    max_wickets: 10,
+    status: 'live'
+  };
+  const balls = [
+    { seq: 1, innings: 1, over: 1, ballInOver: 1, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit Sharma', nonStriker: 'Shubman Gill', bowler: 'Mitchell Starc', runsOffBat: 4, extras: 0 },
+    { seq: 2, innings: 1, over: 1, ballInOver: 2, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Rohit Sharma', nonStriker: 'Shubman Gill', bowler: 'Mitchell Starc', runsOffBat: 0, extras: 0, isWicket: true, wicketType: 'caught', playerOut: 'Rohit Sharma', fielder: 'David Warner' },
+    { seq: 3, innings: 1, over: 1, ballInOver: 3, battingTeam: 'India', bowlingTeam: 'Australia', batter: 'Virat Kohli', nonStriker: 'Shubman Gill', bowler: 'Mitchell Starc', runsOffBat: 6, extras: 0 }
+  ];
+  const state = computeMatchState(match, balls);
+
+  const combined = await answerMatchQuestion('abhi kon batting ker rha kon kon out ho gaya', state, balls);
+  assert.equal(combined.refused, false);
+  assert.ok(combined.answer.includes('Currently batting for India'));
+  assert.ok(combined.answer.includes('Virat Kohli'));
+  assert.ok(combined.answer.includes('Shubman Gill'));
+  assert.ok(combined.answer.includes('Out so far (1)'));
+  assert.ok(combined.answer.includes('Rohit Sharma'));
+
+  const bowlerQ = await answerMatchQuestion('abhi kon bowling kar raha hai', state, balls);
+  assert.equal(bowlerQ.refused, false);
+  assert.ok(bowlerQ.answer.includes('Mitchell Starc'));
+
+  const playerQ = await answerMatchQuestion('kohli ne kitne run banaye', state, balls);
+  assert.equal(playerQ.refused, false);
+  assert.ok(playerQ.answer.includes('Virat Kohli') && playerQ.answer.includes('6 runs'));
+
+  const weatherRefusal = await answerMatchQuestion('aaj ka mausam kaisa hai', state, balls);
+  assert.equal(weatherRefusal.refused, true);
+
+  const predictRefusal = await answerMatchQuestion('kon jeetega match', state, balls);
+  assert.equal(predictRefusal.refused, true);
 });

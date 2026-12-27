@@ -360,10 +360,10 @@ export async function moderateChatMessage(text) {
  * Never invents numbers. Explicitly refuses unanswerable questions.
  */
 const OUT_OF_SCOPE_PATTERNS = [
-  /\b(weather|rain|temperature|humidity|forecast|wind\s+speed|dew|cloud)\b/i,
-  /\b(pitch\s+report|grass\s+cover|soil|toss\s+winner|who\s+won\s+the\s+toss|coin\s+flip)\b/i,
+  /\b(weather|rain|temperature|humidity|forecast|wind\s+speed|dew|cloud|mausam|barish|baaris)\b/i,
+  /\b(pitch\s+report|grass\s+cover|soil|toss\s+winner|who\s+won\s+the\s+toss|coin\s+flip|toss\s+kisne)\b/i,
   /\b(umpire|referee|commentator\s+name|broadcaster|tv\s+channel|streaming|hotstar|ticket\s+price|attendance|crowd\s+size|capacity)\b/i,
-  /\b(who\s+will\s+win|predict|prediction|odds|betting|dream11|fantasy\s+team|next\s+world\s+cup|world\s+cup\s+20\d\d|ipl\s+20\d\d|champion\s+in\s+20\d\d)\b/i,
+  /\b(who\s+will\s+win|predict|prediction|odds|betting|dream11|fantasy\s+team|kon\s+jeetega|kaun\s+jeetega|koun\s+jeetega|next\s+world\s+cup|world\s+cup\s+20\d\d|ipl\s+20\d\d|champion\s+in\s+20\d\d)\b/i,
   /\b(career\s+(runs|wickets|average|stats)|all[- ]time|test\s+ranking|icc\s+ranking|odi\s+record|net\s+worth|salary|wife|girlfriend|age\s+of|birthday|jersey\s+number|coach|president|prime\s+minister|stock\s+price|recipe|capital\s+of|bitcoin|crypto)\b/i,
   /\b(injury|hamstring|medical|bench|dressing\s+room|auction|contract|sponsor)\b/i
 ];
@@ -431,7 +431,7 @@ function buildMatchFactsSummary(state, balls) {
 }
 
 function deterministicAnswer(question, facts, state) {
-  const q = question.toLowerCase().trim();
+  const q = question.toLowerCase().replace(/\s+/g, ' ').trim();
 
   // No data yet
   if (facts.totalDeliveries === 0) {
@@ -442,12 +442,12 @@ function deterministicAnswer(question, facts, state) {
     };
   }
 
-  // Explicit out-of-scope checks
+  // Explicit out-of-scope checks (English + Hinglish)
   for (const pat of OUT_OF_SCOPE_PATTERNS) {
     if (pat.test(q)) {
       return {
         answer:
-          "I can't answer that from the stored match data. I only have live ball-by-ball records, scores, batting/bowling figures, overs, extras, and fall of wickets for this match.",
+          "I can't answer that from the stored match data. I only have live ball-by-ball records, scores, current batters/bowler, batting/bowling figures, overs, extras, and fall of wickets for this match.",
         refused: true,
         grounded: true
       };
@@ -473,8 +473,16 @@ function deterministicAnswer(question, facts, state) {
     new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(q)
   );
 
-  // Question about a specific player's batting/bowling stats
-  if (matchedPlayer && /\b(how many|runs|score|scored|balls|strike|wicket|wickets|economy|overs|did|stats|doing|out|four|six)\b/i.test(q)) {
+  // Collect ALL matching grounded answer sections so multi-part questions
+  // (e.g. "abhi kon batting ker rha kon kon out ho gaya") get a complete answer!
+  const sections = [];
+  const activeInn = facts.innings[facts.currentInnings - 1];
+
+  // Specific player stats (English + Hinglish)
+  if (
+    matchedPlayer &&
+    /\b(how many|runs?|score|scored|balls?|strike|wickets?|economy|overs?|did|stats?|doing|out|fours?|six(es)?|kitne|kitna|banaye|liye|khela|daale|batao)\b/i.test(q)
+  ) {
     const playerName = matchedPlayer[1];
     const bStats = facts.allBatters.find((b) => b.name === playerName);
     const bwStats = facts.allBowlers.find((bw) => bw.name === playerName);
@@ -489,127 +497,162 @@ function deterministicAnswer(question, facts, state) {
         `With the ball, ${playerName} bowled ${bwStats.overs} overs for ${bwStats.runs} runs and ${bwStats.wickets} wicket${bwStats.wickets === 1 ? '' : 's'} (economy ${bwStats.economy}).`
       );
     }
-    if (parts.length > 0) {
-      return { answer: parts.join(' '), refused: false, grounded: true };
+    if (parts.length > 0) sections.push(parts.join(' '));
+  }
+
+  // Currently batting / on crease / striker (English + Hinglish)
+  const asksBattingNow =
+    /\b(batting|bat\s*(kar|ker|kr)\s*rah|khel\s*rah|crease|on\s*strike|striker|not\s*out|batters?\s*(at|on|right|now|kon|kaun|koun)|who\s*(is|are|'s)?\s*(currently\s*)?batting|abhi\s*(kon|kaun|koun)\s*(bat|khel))\b/i.test(q);
+  if (asksBattingNow && !matchedPlayer) {
+    const notOut = (activeInn?.batters || []).filter((b) => !b.isOut);
+    if (state.status === 'completed') {
+      sections.push(`The match has ended (${facts.resultText}).`);
+    } else if (notOut.length === 0) {
+      sections.push(`No batters are currently recorded at the crease for ${activeInn?.battingTeam || 'the batting team'}.`);
+    } else {
+      const list = notOut
+        .slice(-2)
+        .map((b) => `${b.name} (${b.runs} off ${b.balls}, SR ${b.strikeRate})`)
+        .join(' and ');
+      sections.push(`Currently batting for ${activeInn.battingTeam}: ${list}.`);
     }
   }
 
-  // Top scorer / highest scorer / leading run scorer / best batter
-  if (/\b(top\s*scorer|highest\s*scorer|most\s*runs|leading\s*run|best\s*bat(ter|sman)|who\s*(is\s*)?(scoring|scored)\s*the?\s*most|orange\s*cap)\b/i.test(q)) {
+  // Currently bowling (English + Hinglish)
+  const asksBowlingNow =
+    /\b(bowling|balling|bowler\s*(kon|kaun|koun|now|current)|who\s*(is|'s)?\s*(currently\s*)?bowling|(kon|kaun|koun)\s*(bowl|ball)\s*(kar|ker|kr|daal))\b/i.test(q);
+  if (asksBowlingNow && !matchedPlayer && facts.lastBall) {
+    const bw = (activeInn?.bowlers || []).find((x) => x.name === facts.lastBall.bowler);
+    sections.push(
+      bw
+        ? `Current bowler: ${bw.name} (${bw.overs} ov, ${bw.wickets}/${bw.runs}, econ ${bw.economy}).`
+        : `Current bowler: ${facts.lastBall.bowler}.`
+    );
+  }
+
+  // Out / Fall of wickets / Dismissals (English + Hinglish)
+  const asksOut =
+    /\b(fall\s*of\s*wicket|fow|who\s*(all\s*)?(got|is|are|were)\s*out|wickets?\s*fallen|dismissals?|kon\s*(kon\s*)?out|kaun\s*(kaun\s*)?out|koun\s*(koun\s*)?out|out\s*(ho\s*gaya|ho\s*gaye|hua|hue|hai|hain|list)|kitne\s*(out|wicket\s*gir))\b/i.test(q);
+  if (asksOut && !matchedPlayer) {
+    const outLines = facts.innings.flatMap((i) =>
+      i.fallOfWickets.map((f) => {
+        const bRec = i.batters.find((b) => b.name === f.batter);
+        const detail = bRec?.dismissal && bRec.dismissal !== 'not out' ? `, ${bRec.dismissal}` : '';
+        return `${f.batter} at ${f.score} (${f.over} ov${detail})`;
+      })
+    );
+    if (outLines.length === 0) {
+      sections.push('No wickets have fallen yet in this match.');
+    } else {
+      sections.push(`Out so far (${outLines.length}): ${outLines.join('; ')}.`);
+    }
+  }
+
+  // Top scorer / highest scorer / most runs (English + Hinglish)
+  if (
+    /\b(top\s*scorer|highest\s*scorer|most\s*runs|leading\s*run|best\s*bat(ter|sman)|who\s*(is\s*)?(scoring|scored)\s*the?\s*most|orange\s*cap|(sabse|sbse)\s*(zyada|jyada|zada)\s*runs?|zyada\s*runs?\s*(kiske|kisne))\b/i.test(q)
+  ) {
     const ts = facts.topScorer;
-    if (!ts) {
-      return { answer: 'No batting stats are recorded yet.', refused: true, grounded: true };
+    if (ts) {
+      sections.push(
+        `${ts.name} (${ts.team}) is the top scorer with ${ts.runs} run${ts.runs === 1 ? '' : 's'} off ${ts.balls} ball${ts.balls === 1 ? '' : 's'} (${ts.fours} fours, ${ts.sixes} sixes, SR ${ts.strikeRate}).`
+      );
     }
-    return {
-      answer: `${ts.name} (${ts.team}) is the top scorer with ${ts.runs} run${ts.runs === 1 ? '' : 's'} off ${ts.balls} ball${ts.balls === 1 ? '' : 's'} (${ts.fours} fours, ${ts.sixes} sixes, SR ${ts.strikeRate}).`,
-      refused: false,
-      grounded: true
-    };
   }
 
-  // Top wicket taker / best bowler / most wickets
-  if (/\b(top\s*wicket|most\s*wickets|leading\s*wicket|best\s*bowler|purple\s*cap|highest\s*wicket|who\s*took\s*(the\s*)?most)\b/i.test(q)) {
+  // Top wicket taker / best bowler / most wickets (English + Hinglish)
+  if (
+    /\b(top\s*wicket|most\s*wickets|leading\s*wicket|best\s*bowler|purple\s*cap|highest\s*wicket|who\s*took\s*(the\s*)?most|(sabse|sbse)\s*(zyada|jyada|zada)\s*wickets?|wickets?\s*kisne\s*li)\b/i.test(q)
+  ) {
     const tw = facts.topWicketTaker;
     if (!tw || tw.wickets === 0) {
-      return { answer: 'No bowler has taken a wicket yet in this match.', refused: false, grounded: true };
+      sections.push('No bowler has taken a wicket yet in this match.');
+    } else {
+      sections.push(
+        `${tw.name} (${tw.team}) leads the wicket-takers with ${tw.wickets} wicket${tw.wickets === 1 ? '' : 's'} for ${tw.runs} runs in ${tw.overs} overs (economy ${tw.economy}).`
+      );
     }
-    return {
-      answer: `${tw.name} (${tw.team}) leads the wicket-takers with ${tw.wickets} wicket${tw.wickets === 1 ? '' : 's'} for ${tw.runs} runs in ${tw.overs} overs (economy ${tw.economy}).`,
-      refused: false,
-      grounded: true
-    };
   }
 
   // Extras
-  if (/\b(extra|extras|wide|wides|no[- ]?ball|bye|leg[- ]?bye)\b/i.test(q)) {
+  if (/\b(extras?|wides?|no[- ]?balls?|byes?|leg[- ]?byes?)\b/i.test(q)) {
     const lines = facts.innings
       .filter((i) => i.legalBalls > 0 || i.extras.total > 0)
       .map(
         (i) =>
           `${i.battingTeam}: ${i.extras.total} extras (${i.extras.wides} wd, ${i.extras.noBalls} nb, ${i.extras.byes} b, ${i.extras.legByes} lb)`
       );
-    return { answer: `${lines.join('; ')}.`, refused: false, grounded: true };
+    if (lines.length > 0) sections.push(`${lines.join('; ')}.`);
   }
 
-  // Boundaries / sixes / fours
-  if (/\b(six|sixes|four|fours|boundar(y|ies))\b/i.test(q)) {
+  // Boundaries / sixes / fours (English + Hinglish)
+  if (/\b(six|sixes|four|fours|boundar(y|ies)|chauke?|chhakke?|chakka|chaka|kitne\s*[46])\b/i.test(q)) {
     const totalFours = facts.innings.reduce((s, i) => s + i.fours, 0);
     const totalSixes = facts.innings.reduce((s, i) => s + i.sixes, 0);
-    const active = facts.innings[facts.currentInnings - 1];
-    return {
-      answer: `Across the match there have been ${totalFours} fours and ${totalSixes} sixes. In the current innings (${active.battingTeam}), there are ${active.fours} fours and ${active.sixes} sixes.`,
-      refused: false,
-      grounded: true
-    };
-  }
-
-  // Highest-scoring / biggest / best over
-  if (/\b(biggest\s*over|highest\s*over|most\s*expensive\s*over|best\s*over|highest[- ]scoring\s*over)\b/i.test(q)) {
-    if (!facts.bestOver) {
-      return { answer: 'No overs have been bowled yet.', refused: true, grounded: true };
-    }
-    return {
-      answer: `Innings ${facts.bestOver.innings}, Over ${facts.bestOver.over} (${facts.bestOver.team} vs ${facts.bestOver.bowler}) is the highest-scoring over with ${facts.bestOver.runs} runs and ${facts.bestOver.wickets} wicket${facts.bestOver.wickets === 1 ? '' : 's'}.`,
-      refused: false,
-      grounded: true
-    };
-  }
-
-  // Fall of wickets
-  if (/\b(fall\s*of\s*wicket|fow|who\s*got\s*out|wickets\s*fallen|dismissals)\b/i.test(q)) {
-    const allFow = facts.innings.flatMap((i) =>
-      i.fallOfWickets.map((f) => `${f.batter} at ${f.score} (${f.over} ov, ${i.battingTeam})`)
+    sections.push(
+      `Across the match there have been ${totalFours} fours and ${totalSixes} sixes. In the current innings (${activeInn.battingTeam}), there are ${activeInn.fours} fours and ${activeInn.sixes} sixes.`
     );
-    if (allFow.length === 0) {
-      return { answer: 'No wickets have fallen yet in this match.', refused: false, grounded: true };
-    }
-    return { answer: `Fall of wickets: ${allFow.join(', ')}.`, refused: false, grounded: true };
   }
 
-  // Last ball / latest delivery
-  if (/\b(last\s*ball|latest\s*ball|previous\s*ball|what\s*just\s*happened|recent\s*ball)\b/i.test(q)) {
+  // Highest-scoring / biggest / best over (English + Hinglish)
+  if (/\b(biggest\s*over|highest\s*over|most\s*expensive\s*over|best\s*over|highest[- ]scoring\s*over|(sabse|sbse)\s*(bada|mehnga|mehenga)\s*over)\b/i.test(q)) {
+    if (facts.bestOver) {
+      sections.push(
+        `Innings ${facts.bestOver.innings}, Over ${facts.bestOver.over} (${facts.bestOver.team} vs ${facts.bestOver.bowler}) is the highest-scoring over with ${facts.bestOver.runs} runs and ${facts.bestOver.wickets} wicket${facts.bestOver.wickets === 1 ? '' : 's'}.`
+      );
+    }
+  }
+
+  // Last ball / latest delivery (English + Hinglish)
+  if (/\b(last\s*ball|latest\s*ball|previous\s*ball|what\s*just\s*happened|recent\s*ball|pichli\s*ball|abhi\s*kya\s*hua)\b/i.test(q)) {
     const lb = facts.lastBall;
-    return {
-      answer: `Ball ${lb.label} (seq #${lb.seq}): ${lb.batter} vs ${lb.bowler} — ${lb.isWicket ? 'WICKET!' : `${lb.totalRuns} run${lb.totalRuns === 1 ? '' : 's'}`}${lb.extraType ? ` (${lb.extraType})` : ''}.`,
-      refused: false,
-      grounded: true
-    };
+    sections.push(
+      `Ball ${lb.label} (seq #${lb.seq}): ${lb.batter} vs ${lb.bowler} — ${lb.isWicket ? 'WICKET!' : `${lb.totalRuns} run${lb.totalRuns === 1 ? '' : 's'}`}${lb.extraType ? ` (${lb.extraType})` : ''}.`
+    );
   }
 
-  // Target / chase / required run rate / need
-  if (/\b(target|need|required|chase|chasing|how\s*many\s*to\s*win|rrr)\b/i.test(q)) {
+  // Target / chase / required run rate / need (English + Hinglish)
+  if (/\b(target|need|required|chase|chasing|how\s*many\s*to\s*win|rrr|kitne\s*(runs?\s*)?chahiye|jeetne\s*ke\s*liye)\b/i.test(q)) {
     if (!facts.target) {
-      return {
-        answer: `The first innings is still in progress (${state.scoreboard.battingTeam} ${state.scoreboard.runs}/${state.scoreboard.wickets} in ${state.scoreboard.overs} overs), so no target has been set yet.`,
-        refused: false,
-        grounded: true
-      };
+      sections.push(
+        `The first innings is still in progress (${state.scoreboard.battingTeam} ${state.scoreboard.runs}/${state.scoreboard.wickets} in ${state.scoreboard.overs} overs), so no target has been set yet.`
+      );
+    } else {
+      sections.push(facts.resultText);
     }
-    return { answer: facts.resultText, refused: false, grounded: true };
   }
 
-  // Winner / result / who won
-  if (/\b(who\s*won|winner|result|won\s*the\s*match|status)\b/i.test(q)) {
-    return { answer: facts.resultText, refused: false, grounded: true };
+  // Winner / result (past tense — future "who will win / kon jeetega" already refused above)
+  if (/\b(who\s*won|winner|result|won\s*the\s*match|status|(kon|kaun|koun)\s*(jeet\s*gaya|jeeta))\b/i.test(q)) {
+    sections.push(facts.resultText);
   }
 
   // Run rate
-  if (/\b(run\s*rate|scoring\s*rate|crr|economy)\b/i.test(q)) {
+  if (/\b(run\s*rate|scoring\s*rate|crr|economy)\b/i.test(q) && !matchedPlayer && !asksBowlingNow) {
     const sb = state.scoreboard;
+    sections.push(
+      `${sb.battingTeam} are scoring at ${sb.runRate} runs per over (${sb.runs}/${sb.wickets} in ${sb.overs} overs)${sb.requiredRunRate !== null ? `, with a required run rate of ${sb.requiredRunRate}` : ''}.`
+    );
+  }
+
+  // Venue (English + Hinglish)
+  if (/\b(venue|stadium|where\s*is\s*the\s*match|ground|kaha\s*(ho|chal)\s*rah|match\s*kaha)\b/i.test(q)) {
+    sections.push(`This match is being played at ${facts.venue}.`);
+  }
+
+  // Return combined grounded answer if one or more specific intents matched
+  if (sections.length > 0) {
     return {
-      answer: `${sb.battingTeam} are scoring at ${sb.runRate} runs per over (${sb.runs}/${sb.wickets} in ${sb.overs} overs)${sb.requiredRunRate !== null ? `, with a required run rate of ${sb.requiredRunRate}` : ''}.`,
+      answer: [...new Set(sections)].join(' '),
       refused: false,
       grounded: true
     };
   }
 
-  // Venue
-  if (/\b(venue|stadium|where\s*is\s*the\s*match|ground)\b/i.test(q)) {
-    return { answer: `This match is being played at ${facts.venue}.`, refused: false, grounded: true };
-  }
-
-  // Current score / scoreboard / overs / summary
-  if (/\b(score|scorecard|summary|overs?|how\s*many\s*runs|what\s*is\s*happening|match\s*state|current|balls?\s*bowled|dot\s*balls?)\b/i.test(q)) {
+  // Current score / scoreboard / overs / summary fallback (English + Hinglish)
+  if (
+    /\b(score|scorecard|summary|overs?|how\s*many\s*runs|what\s*is\s*happening|match\s*state|current|balls?\s*bowled|dot\s*balls?|kitne\s*(run|over)|kya\s*chal\s*rah|match\s*ka\s*haal)\b/i.test(q)
+  ) {
     const sb = state.scoreboard;
     const totalDots = facts.innings.reduce((s, i) => s + i.dotBalls, 0);
     return {
@@ -622,7 +665,7 @@ function deterministicAnswer(question, facts, state) {
   // Unrecognized or unsupported question: refuse safely instead of guessing!
   return {
     answer:
-      "I can't answer that from the stored match data. Try asking about the score, top scorer, leading wicket-taker, boundaries, extras, last ball, run rate, target, fall of wickets, or a player in this match.",
+      "I can't answer that from the stored match data. Try asking who is batting or out right now, the score, top scorer, leading wicket-taker, boundaries, extras, last ball, run rate, target, or a player in this match.",
     refused: true,
     grounded: true
   };

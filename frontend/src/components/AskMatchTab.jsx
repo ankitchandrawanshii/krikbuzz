@@ -3,11 +3,11 @@ import { Sparkles, Mic, MicOff, Send, Volume2, ShieldCheck, Ban, Loader2 } from 
 import { api } from '../lib/api.js';
 
 const SUGGESTED_QUESTIONS = [
+  'Who is batting & who got out?',
   'Who is the top scorer?',
   'Who has the most wickets?',
   'Extras breakdown?',
   'What is the biggest over?',
-  'Last ball summary?',
   "What's the weather today?"
 ];
 
